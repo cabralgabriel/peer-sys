@@ -109,3 +109,14 @@ code {
   padding: 4px 8px;
   background: var(--code-bg);
 }
+:root {
+  font-family: system-ui, sans-serif;
+  color: #12343B;
+  background: #F6F4EF;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+}
