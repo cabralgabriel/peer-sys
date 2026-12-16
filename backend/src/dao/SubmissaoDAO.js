@@ -4,6 +4,10 @@ import Submissao from "../models/Submissao.js";
 import Metadados from "../models/Metadados.js";
 import Manuscrito from "../models/Manuscrito.js";
 
+function escaparRegex(texto) {
+  return texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 export default class SubmissaoDAO {
   async validar(objeto) {
     if (!objeto.autorPrincipal ||
@@ -70,7 +74,7 @@ export default class SubmissaoDAO {
 
   async listarByTitle(titulo = "") {
     const metas = await Metadados.find({
-      titulo: { $regex: titulo.trim(), $options: "i" },
+      titulo: { $regex: escaparRegex(titulo.trim()), $options: "i" },
     }).select("_id");
     return Submissao.find({ metadados: { $in: metas.map((item) => item._id) } })
       .populate("autorPrincipal")

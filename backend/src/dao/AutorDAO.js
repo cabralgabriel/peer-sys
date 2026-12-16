@@ -2,6 +2,10 @@ import Autor from "../models/Autor.js";
 import Instituicao from "../models/Instituicao.js";
 import Formacao from "../models/Formacao.js";
 
+function escaparRegex(texto) {
+  return texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 export default class AutorDAO {
   validar(objeto) {
     if (!objeto.nome?.trim()) throw new Error("Nome é obrigatório.");
@@ -32,7 +36,9 @@ export default class AutorDAO {
   }
 
   async listarByName(nome = "") {
-    return Autor.find({ nome: { $regex: nome.trim(), $options: "i" } })
+    return Autor.find({
+      nome: { $regex: escaparRegex(nome.trim()), $options: "i" },
+    })
       .populate("instituicao")
       .populate("formacao")
       .sort({ nome: 1 });
@@ -77,24 +83,16 @@ export default class AutorDAO {
     const atual = await Autor.findById(id);
     if (!atual) return null;
 
-    let instituicao = await Instituicao.findById(atual.instituicao);
-    if (!instituicao) {
-      instituicao = await Instituicao.findOne({
-        nome: objeto.instituicao.nome.trim(),
-        pais: objeto.instituicao.pais.trim(),
-      });
-    }
+    let instituicao = await Instituicao.findOne({
+      nome: objeto.instituicao.nome.trim(),
+      pais: objeto.instituicao.pais.trim(),
+    });
     if (!instituicao) {
       instituicao = await Instituicao.create({
         nome: objeto.instituicao.nome.trim(),
         sigla: objeto.instituicao.sigla?.trim() || "",
         pais: objeto.instituicao.pais.trim(),
       });
-    } else {
-      instituicao.nome = objeto.instituicao.nome.trim();
-      instituicao.sigla = objeto.instituicao.sigla?.trim() || "";
-      instituicao.pais = objeto.instituicao.pais.trim();
-      await instituicao.save();
     }
 
     if (atual.formacao) {

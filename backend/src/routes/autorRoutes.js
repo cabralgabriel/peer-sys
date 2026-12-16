@@ -4,7 +4,19 @@ import AutorDAO from "../dao/AutorDAO.js";
 const router = express.Router();
 const dao = new AutorDAO();
 
+function mensagemDuplicidade(erro) {
+  if (erro.code !== 11000) return null;
+  const campos = Object.keys(erro.keyPattern || erro.keyValue || {});
+  if (campos.includes("email")) return "E-mail já cadastrado.";
+  if (campos.includes("orcid")) return "ORCID já cadastrado.";
+  return null;
+}
+
 function enviarErro(res, erro) {
+  const duplicidade = mensagemDuplicidade(erro);
+  if (duplicidade) {
+    return res.status(400).json({ erro: duplicidade, detalhe: duplicidade });
+  }
   let status = erro.statusCode || 500;
   if (erro.name === "ValidationError" || erro.name === "CastError") status = 400;
   res.status(status).json({
@@ -34,7 +46,7 @@ router.post("/", async (req, res) => {
     const autor = await dao.salvar(req.body);
     res.status(201).json(autor);
   } catch (erro) {
-    erro.statusCode = erro.code === 11000 ? 400 : 400;
+    erro.statusCode = 400;
     enviarErro(res, erro);
   }
 });
@@ -47,7 +59,7 @@ router.put("/:id", async (req, res) => {
     }
     res.json(autor);
   } catch (erro) {
-    erro.statusCode = erro.code === 11000 ? 400 : 400;
+    erro.statusCode = 400;
     enviarErro(res, erro);
   }
 });

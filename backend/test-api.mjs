@@ -1,6 +1,7 @@
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
 import request from "supertest";
+import assert from "node:assert/strict";
 
 process.env.NODE_ENV = "test";
 
@@ -31,13 +32,60 @@ try {
     .send(autorPayload)
     .expect(201);
 
+  const autorCompartilhado = await request(app)
+    .post("/autores")
+    .send({
+      ...autorPayload,
+      nome: "Outro Autor",
+      email: "outro@exemplo.org",
+      orcid: "0000-0002-1825-0098",
+    })
+    .expect(201);
+
   await request(app).get("/autores").expect(200);
   await request(app).get("/autores/filtrar?nome=Mariana").expect(200);
+  const buscaNomeComRegex = await request(app)
+    .get("/autores/filtrar?nome=Mariana.*")
+    .expect(200);
+  assert.equal(buscaNomeComRegex.body.length, 0);
 
   await request(app)
     .put(`/autores/${autor.body._id}`)
-    .send({ ...autorPayload, nome: "Mariana Atualizada" })
+    .send({
+      ...autorPayload,
+      nome: "Mariana Atualizada",
+      instituicao: {
+        nome: "Universidade Nova",
+        sigla: "UN",
+        pais: "Brasil",
+      },
+    })
     .expect(200);
+  const autores = await request(app).get("/autores").expect(200);
+  const autorAindaCompartilhado = autores.body.find(
+    (item) => item._id === autorCompartilhado.body._id
+  );
+  assert.equal(autorAindaCompartilhado.instituicao.nome, "IFB");
+
+  const emailDuplicado = await request(app)
+    .post("/autores")
+    .send({
+      ...autorPayload,
+      nome: "Autor com e-mail repetido",
+      orcid: "0000-0002-1825-0099",
+    })
+    .expect(400);
+  assert.equal(emailDuplicado.body.detalhe, "E-mail já cadastrado.");
+
+  const orcidDuplicado = await request(app)
+    .post("/autores")
+    .send({
+      ...autorPayload,
+      nome: "Autor com ORCID repetido",
+      email: "orcid-repetido@exemplo.org",
+    })
+    .expect(400);
+  assert.equal(orcidDuplicado.body.detalhe, "ORCID já cadastrado.");
 
   const rascunho = {
     autorPrincipal: autor.body._id,
@@ -88,6 +136,11 @@ try {
       status: "Submetido",
     })
     .expect(201);
+
+  const buscaTituloComRegex = await request(app)
+    .get("/submissoes/filtrar?titulo=Submissão.*")
+    .expect(200);
+  assert.equal(buscaTituloComRegex.body.length, 0);
 
   await request(app)
     .delete(`/submissoes/${submetida.body._id}`)
