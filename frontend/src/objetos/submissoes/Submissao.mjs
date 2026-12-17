@@ -113,7 +113,7 @@ export default class Submissao {
       pendencias.push("Keywords (mínimo 4)");
     }
     if (!this.#manuscrito?.getNomeArquivo()) pendencias.push("Manuscrito");
-    if (!["docx", "tex"].includes(this.#manuscrito?.getFormato())) {
+    if (this.#manuscrito?.getFormato() !== "docx") {
       pendencias.push("Formato do manuscrito");
     }
     return pendencias;

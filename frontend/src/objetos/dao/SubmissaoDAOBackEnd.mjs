@@ -23,6 +23,19 @@ export default class SubmissaoDAOBackEnd {
     if (!resposta.ok) throw new Error("Erro ao filtrar submissões.");
     return (await resposta.json()).map((item) => this.mapSubmissao(item));
   }
+  async erroResposta(resposta, mensagemFallback) {
+    const texto = await resposta.text();
+    let dados;
+    try {
+      dados = JSON.parse(texto);
+    } catch {
+      dados = null;
+    }
+    const detalhe = dados?.detalhe || dados?.message || texto.trim();
+    throw new Error(
+      `HTTP ${resposta.status}: ${detalhe || mensagemFallback}`
+    );
+  }
   async salvar(submissao) {
     const resposta = await fetch(this.baseUrl, {
       method: "POST",
@@ -30,8 +43,7 @@ export default class SubmissaoDAOBackEnd {
       body: JSON.stringify(this.toPlain(submissao)),
     });
     if (!resposta.ok) {
-      const dados = await resposta.json().catch(() => null);
-      throw new Error(dados?.detalhe || "Erro ao salvar submissão.");
+      await this.erroResposta(resposta, "Erro ao salvar submissão.");
     }
     const registro = this.mapSubmissao(await resposta.json());
     this.cache.push(registro);
@@ -44,8 +56,7 @@ export default class SubmissaoDAOBackEnd {
       body: JSON.stringify(this.toPlain(submissao)),
     });
     if (!resposta.ok) {
-      const dados = await resposta.json().catch(() => null);
-      throw new Error(dados?.detalhe || "Erro ao atualizar submissão.");
+      await this.erroResposta(resposta, "Erro ao atualizar submissão.");
     }
     const registro = this.mapSubmissao(await resposta.json());
     const indice = this.cache.findIndex((item) => item.id === id);
@@ -61,6 +72,16 @@ export default class SubmissaoDAOBackEnd {
       throw new Error(dados?.detalhe || "Erro ao excluir submissão.");
     }
     this.cache = this.cache.filter((item) => item.id !== id);
+  }
+  async baixarManuscrito(id) {
+    const resposta = await fetch(
+      `${this.baseUrl}/${encodeURIComponent(id)}/manuscrito`
+    );
+    if (!resposta.ok) {
+      const dados = await resposta.json().catch(() => null);
+      throw new Error(dados?.detalhe || "Erro ao baixar manuscrito.");
+    }
+    return resposta.blob();
   }
   async buscarPorId(id) {
     const existente = this.cache.find((item) => item.id === id);
@@ -84,6 +105,9 @@ export default class SubmissaoDAOBackEnd {
         nomeArquivo: manuscrito?.getNomeArquivo?.() || "",
         formato: manuscrito?.getFormato?.() || "",
         tamanho: manuscrito?.getTamanho?.() || 0,
+        ...(manuscrito?.getConteudo?.() !== undefined
+          ? { conteudo: manuscrito.getConteudo() }
+          : {}),
       },
       coautorias: (submissao.getCoautorias?.() || []).map((item) => ({
         autor: item.getAutorId?.(),

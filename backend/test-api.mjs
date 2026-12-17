@@ -97,10 +97,40 @@ try {
     status: "Rascunho",
   };
 
+  const conteudoManuscrito = Buffer.from("conteudo do arquivo docx");
+  const manuscrito = {
+    nomeArquivo: "artigo.docx",
+    formato: "docx",
+    tamanho: conteudoManuscrito.length,
+    conteudo: conteudoManuscrito.toString("base64"),
+  };
   const criada = await request(app)
     .post("/submissoes")
-    .send(rascunho)
+    .send({ ...rascunho, manuscrito })
     .expect(201);
+  assert.equal(criada.body.manuscrito.nomeArquivo, "artigo.docx");
+  assert.equal("conteudo" in criada.body.manuscrito, false);
+
+  const atualizadaSemNovoArquivo = await request(app)
+    .put(`/submissoes/${criada.body._id}`)
+    .send({ ...rascunho, manuscrito: {
+      nomeArquivo: "artigo.docx",
+      formato: "docx",
+      tamanho: conteudoManuscrito.length,
+    } })
+    .expect(200);
+  assert.equal(atualizadaSemNovoArquivo.body.manuscrito.nomeArquivo, "artigo.docx");
+  assert.equal("conteudo" in atualizadaSemNovoArquivo.body.manuscrito, false);
+  const downloadRascunho = await request(app)
+    .get(`/submissoes/${criada.body._id}/manuscrito`)
+    .buffer()
+    .parse((resposta, callback) => {
+      const partes = [];
+      resposta.on("data", (parte) => partes.push(parte));
+      resposta.on("end", () => callback(null, Buffer.concat(partes)));
+    })
+    .expect(200);
+  assert.deepEqual(downloadRascunho.body, conteudoManuscrito);
 
   await request(app)
     .delete(`/autores/${autor.body._id}`)
@@ -127,15 +157,60 @@ try {
         abstract: "Resumo válido.",
         keywords: "teste; api; mongo; submissao",
       },
-      manuscrito: {
-        nomeArquivo: "artigo.tex",
-        formato: "tex",
-        tamanho: 20480,
-      },
+      manuscrito,
       coautorias: [],
       status: "Submetido",
     })
     .expect(201);
+
+  const listaSubmissoes = await request(app).get("/submissoes").expect(200);
+  const manuscritoListado = listaSubmissoes.body.find(
+    (item) => item._id === submetida.body._id
+  ).manuscrito;
+  assert.equal(manuscritoListado.nomeArquivo, "artigo.docx");
+  assert.equal("conteudo" in manuscritoListado, false);
+
+  const download = await request(app)
+    .get(`/submissoes/${submetida.body._id}/manuscrito`)
+    .buffer()
+    .parse((resposta, callback) => {
+      const partes = [];
+      resposta.on("data", (parte) => partes.push(parte));
+      resposta.on("end", () => callback(null, Buffer.concat(partes)));
+    })
+    .expect(200)
+    .expect(
+      "content-type",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    );
+  assert.match(download.headers["content-disposition"], /attachment/);
+  assert.deepEqual(download.body, conteudoManuscrito);
+
+  const extensaoInvalida = await request(app)
+    .post("/submissoes")
+    .send({
+      autorPrincipal: autor.body._id,
+      metadados: {},
+      manuscrito: { ...manuscrito, nomeArquivo: "artigo.pdf" },
+    })
+    .expect(400);
+  assert.equal(
+    extensaoInvalida.body.detalhe,
+    "O manuscrito deve ser um arquivo .docx."
+  );
+
+  const arquivoGrande = await request(app)
+    .post("/submissoes")
+    .send({
+      autorPrincipal: autor.body._id,
+      metadados: {},
+      manuscrito: {
+        ...manuscrito,
+        conteudo: Buffer.alloc(3 * 1024 * 1024 + 1).toString("base64"),
+      },
+    })
+    .expect(400);
+  assert.equal(arquivoGrande.body.detalhe, "O manuscrito não pode exceder 3 MB.");
 
   const buscaTituloComRegex = await request(app)
     .get("/submissoes/filtrar?titulo=Submissão.*")

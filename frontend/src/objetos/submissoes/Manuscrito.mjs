@@ -2,6 +2,7 @@ export default class Manuscrito {
   #nomeArquivo;
   #formato;
   #tamanho;
+  #conteudo;
   setNomeArquivo(nome) {
     this.#nomeArquivo = typeof nome === "string" ? nome : "";
     return true;
@@ -10,7 +11,7 @@ export default class Manuscrito {
     return this.#nomeArquivo;
   }
   setFormato(formato) {
-    if (formato === "" || formato === "docx" || formato === "tex") {
+    if (formato === "" || formato === "docx") {
       this.#formato = formato;
       return true;
     }
@@ -29,5 +30,15 @@ export default class Manuscrito {
   }
   getTamanho() {
     return this.#tamanho;
+  }
+  setConteudo(conteudo) {
+    if (conteudo === null || typeof conteudo === "string") {
+      this.#conteudo = conteudo;
+      return true;
+    }
+    return false;
+  }
+  getConteudo() {
+    return this.#conteudo;
   }
 }

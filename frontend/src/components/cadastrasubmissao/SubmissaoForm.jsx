@@ -1,15 +1,75 @@
-import React from "react";
-import { Form, Input, Select, Button, Alert } from "antd";
+import React, { useState } from "react";
+import { Form, Input, Select, Button, Alert, Upload, message } from "antd";
 import { PlusOutlined, DeleteOutlined } from "@ant-design/icons";
 
 import { AREAS, TIPOS_ARTIGO } from "../../objetos/submissoes/Submissao.mjs";
 
-export default function SubmissaoForm({ autores, submissao, form }) {
+const TAMANHO_MAXIMO_MANUSCRITO = 3 * 1024 * 1024;
+
+export default function SubmissaoForm({
+  autores,
+  submissao,
+  form,
+  onReadingChange,
+}) {
   const keywords = Form.useWatch(["metadados", "keywords"], form) || "";
+  const [nomeArquivo, setNomeArquivo] = useState(
+    submissao?.manuscrito?.nomeArquivo || ""
+  );
+  const somenteLeitura = submissao?.status === "Submetido";
   const autoresOptions = autores.map((autor) => ({
     value: autor.id,
     label: `${autor.nome} (${autor.orcid})`,
   }));
+
+  function beforeUpload(file) {
+    if (!file.name.toLowerCase().endsWith(".docx")) {
+      message.error("Selecione um arquivo .docx.");
+      return Upload.LIST_IGNORE;
+    }
+    if (file.size > TAMANHO_MAXIMO_MANUSCRITO) {
+      message.error("O arquivo não pode exceder 3 MB.");
+      return Upload.LIST_IGNORE;
+    }
+
+    setNomeArquivo(file.name);
+    form.setFieldValue(["manuscrito", "nomeArquivo"], file.name);
+    form.setFieldValue(["manuscrito", "formato"], "docx");
+    form.setFieldValue(["manuscrito", "tamanho"], file.size);
+    form.setFieldValue(["manuscrito", "conteudo"], undefined);
+    onReadingChange(true);
+
+    const leitor = new FileReader();
+    leitor.onload = () => {
+      const resultado = leitor.result;
+      const separador = typeof resultado === "string"
+        ? resultado.indexOf(",")
+        : -1;
+      if (separador < 0) {
+        message.error("Não foi possível ler o arquivo.");
+      } else {
+        form.setFieldValue(
+          ["manuscrito", "conteudo"],
+          resultado.slice(separador + 1)
+        );
+      }
+      onReadingChange(false);
+    };
+    leitor.onerror = () => {
+      message.error("Não foi possível ler o arquivo.");
+      onReadingChange(false);
+    };
+    leitor.readAsDataURL(file);
+    return false;
+  }
+
+  function removerArquivo() {
+    setNomeArquivo("");
+    form.setFieldValue(["manuscrito", "nomeArquivo"], "");
+    form.setFieldValue(["manuscrito", "formato"], "");
+    form.setFieldValue(["manuscrito", "tamanho"], 0);
+    form.setFieldValue(["manuscrito", "conteudo"], null);
+  }
 
   return (
     <>
@@ -109,29 +169,30 @@ export default function SubmissaoForm({ autores, submissao, form }) {
         )}
       </Form.List>
       <h3 style={{ marginTop: 24 }}>Manuscrito</h3>
-      <Form.Item
-        label="Nome do arquivo"
-        name={["manuscrito", "nomeArquivo"]}
-      >
-        <Input />
-      </Form.Item>
-      <Form.Item
-        label="Formato"
-        name={["manuscrito", "formato"]}
-      >
-        <Select
-          allowClear
-          options={[
-            { value: "docx", label: "docx" },
-            { value: "tex", label: "tex" },
-          ]}
-        />
-      </Form.Item>
-      <Form.Item
-        label="Tamanho em bytes"
-        name={["manuscrito", "tamanho"]}
-      >
-        <Input type="number" />
+      <Form.Item label="Arquivo (.docx, até 3 MB)">
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <span>{nomeArquivo || "Nenhum arquivo selecionado"}</span>
+          <Upload
+            accept=".docx"
+            maxCount={1}
+            showUploadList={false}
+            beforeUpload={beforeUpload}
+            disabled={somenteLeitura}
+          >
+            <Button disabled={somenteLeitura}>
+              {nomeArquivo ? "Trocar" : "Selecionar arquivo"}
+            </Button>
+          </Upload>
+          {nomeArquivo && (
+            <Button
+              danger
+              disabled={somenteLeitura}
+              onClick={removerArquivo}
+            >
+              Remover
+            </Button>
+          )}
+        </div>
       </Form.Item>
       {submissao?.status === "Submetido" && (
         <Alert

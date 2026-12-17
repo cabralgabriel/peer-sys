@@ -29,6 +29,23 @@ router.get("/filtrar", async (req, res) => {
   }
 });
 
+router.get("/:id/manuscrito", async (req, res) => {
+  try {
+    const manuscrito = await dao.buscarManuscrito(req.params.id);
+    if (!manuscrito?.conteudo?.length) {
+      return res.status(404).json({
+        erro: "Não encontrado.",
+        detalhe: "Manuscrito não encontrado.",
+      });
+    }
+    res.type("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    res.attachment(manuscrito.nomeArquivo);
+    res.send(manuscrito.conteudo);
+  } catch (erro) {
+    enviarErro(res, erro);
+  }
+});
+
 router.post("/", async (req, res) => {
   try {
     const submissao = await dao.salvar(req.body);

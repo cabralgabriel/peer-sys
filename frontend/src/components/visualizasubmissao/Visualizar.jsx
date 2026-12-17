@@ -13,6 +13,7 @@ export default function Visualizar() {
   const submissaoDao = useRef(new SubmissaoDAOBackEnd()).current;
   const [registro, setRegistro] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [baixando, setBaixando] = useState(false);
   const [erro, setErro] = useState(null);
 
   useEffect(() => {
@@ -50,6 +51,23 @@ export default function Visualizar() {
   }
   if (!registro) return <h3>Registro não encontrado.</h3>;
 
+  async function baixarManuscrito() {
+    setBaixando(true);
+    try {
+      const arquivo = await submissaoDao.baixarManuscrito(registro.id);
+      const url = URL.createObjectURL(arquivo);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = registro.manuscrito?.nomeArquivo || "manuscrito.docx";
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (falha) {
+      setErro(falha.message);
+    } finally {
+      setBaixando(false);
+    }
+  }
+
   if (tipo === "autor") {
     return (
       <Card title="Detalhes do autor" style={{ maxWidth: 800, margin: "24px auto" }}>
@@ -73,6 +91,16 @@ export default function Visualizar() {
             {registro.formacao?.areaConhecimento}
           </Descriptions.Item>
         </Descriptions>
+        {registro.manuscrito?.nomeArquivo && (
+          <Button
+            type="primary"
+            loading={baixando}
+            onClick={baixarManuscrito}
+            style={{ marginTop: 24 }}
+          >
+            Baixar
+          </Button>
+        )}
         <Button style={{ marginTop: 24 }} onClick={() => navigate("/listar")}>
           Voltar
         </Button>

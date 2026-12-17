@@ -23,6 +23,7 @@ export default function Cadastro() {
   const [submissaoAtual, setSubmissaoAtual] = useState(null);
   const [loading, setLoading] = useState(false);
   const [salvando, setSalvando] = useState(false);
+  const [lendoManuscrito, setLendoManuscrito] = useState(false);
   const [erro, setErro] = useState(null);
   const autorDao = useRef(new AutorDAOBackEnd()).current;
   const submissaoDao = useRef(new SubmissaoDAOBackEnd()).current;
@@ -97,6 +98,9 @@ export default function Cadastro() {
     manuscrito.setNomeArquivo(values.manuscrito?.nomeArquivo || "");
     manuscrito.setFormato(values.manuscrito?.formato || "");
     manuscrito.setTamanho(values.manuscrito?.tamanho || 0);
+    if (values.manuscrito?.conteudo !== undefined) {
+      manuscrito.setConteudo(values.manuscrito.conteudo);
+    }
     const submissao = new Submissao();
     submissao.setAutorPrincipalId(values.autorPrincipalId);
     submissao.setTipoArtigo(values.tipoArtigo || "");
@@ -120,13 +124,17 @@ export default function Cadastro() {
     setErro(null);
     setSalvando(true);
     try {
+      if (lendoManuscrito) throw new Error("Aguarde a leitura do manuscrito.");
       if (tipo === "autor") {
         const autor = construirAutor(values);
         if (id) await autorDao.atualizar(id, autor);
         else await autorDao.salvar(autor);
         message.success("Autor salvo com sucesso.");
       } else {
-        const submissao = construirSubmissao(values, "Rascunho");
+        const submissao = construirSubmissao(
+          form.getFieldsValue(true),
+          "Rascunho"
+        );
         if (id) await submissaoDao.atualizar(id, submissao);
         else await submissaoDao.salvar(submissao);
         message.success("Rascunho salvo com sucesso.");
@@ -144,8 +152,12 @@ export default function Cadastro() {
     setErro(null);
     setSalvando(true);
     try {
-      const values = await form.validateFields();
-      const submissao = construirSubmissao(values, "Submetido");
+      if (lendoManuscrito) throw new Error("Aguarde a leitura do manuscrito.");
+      await form.validateFields();
+      const submissao = construirSubmissao(
+        form.getFieldsValue(true),
+        "Submetido"
+      );
       const pendencias = submissao.validarParaEnvio();
       if (pendencias.length) throw new Error(`Pendências: ${pendencias.join(", ")}`);
       if (id) await submissaoDao.atualizar(id, submissao);
@@ -187,7 +199,13 @@ export default function Cadastro() {
         {tipo === "autor" ? (
           <AutorForm />
         ) : (
-          <SubmissaoForm autores={autores} submissao={submissaoAtual} form={form} />
+          <SubmissaoForm
+            key={id || "nova"}
+            autores={autores}
+            submissao={submissaoAtual}
+            form={form}
+            onReadingChange={setLendoManuscrito}
+          />
         )}
         {tipo === "autor" && (
           <Button type="primary" htmlType="submit" loading={salvando}>
@@ -196,12 +214,13 @@ export default function Cadastro() {
         )}
         {tipo === "submissao" && !submetida && (
           <>
-            <Button htmlType="submit" loading={salvando}>
+            <Button htmlType="submit" loading={salvando} disabled={lendoManuscrito}>
               Salvar rascunho
             </Button>
             <Button
               type="primary"
               loading={salvando}
+              disabled={lendoManuscrito}
               onClick={submeter}
               style={{ marginLeft: 12 }}
             >

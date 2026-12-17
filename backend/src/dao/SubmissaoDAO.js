@@ -4,8 +4,31 @@ import Submissao from "../models/Submissao.js";
 import Metadados from "../models/Metadados.js";
 import Manuscrito from "../models/Manuscrito.js";
 
+const TAMANHO_MAXIMO_MANUSCRITO = 3 * 1024 * 1024;
+const BASE64_VALIDO = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
 function escaparRegex(texto) {
   return texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function converterConteudo(manuscrito = {}) {
+  if (!Object.hasOwn(manuscrito, "conteudo")) return undefined;
+  if (manuscrito.conteudo === null) return null;
+  if (typeof manuscrito.conteudo !== "string" ||
+    !BASE64_VALIDO.test(manuscrito.conteudo)) {
+    throw new Error("Conteúdo do manuscrito inválido.");
+  }
+  const conteudo = Buffer.from(manuscrito.conteudo, "base64");
+  if (!conteudo.length || conteudo.toString("base64") !== manuscrito.conteudo) {
+    throw new Error("Conteúdo do manuscrito inválido.");
+  }
+  if (!manuscrito.nomeArquivo?.toLowerCase().endsWith(".docx")) {
+    throw new Error("O manuscrito deve ser um arquivo .docx.");
+  }
+  if (conteudo.length > TAMANHO_MAXIMO_MANUSCRITO) {
+    throw new Error("O manuscrito não pode exceder 3 MB.");
+  }
+  return conteudo;
 }
 
 export default class SubmissaoDAO {
@@ -28,8 +51,12 @@ export default class SubmissaoDAO {
       throw new Error("Área de publicação inválida.");
     }
     if (objeto.manuscrito?.formato &&
-      !["docx", "tex"].includes(objeto.manuscrito.formato)) {
+      objeto.manuscrito.formato !== "docx") {
       throw new Error("Formato do manuscrito inválido.");
+    }
+    if (objeto.manuscrito?.nomeArquivo &&
+      !objeto.manuscrito.nomeArquivo.toLowerCase().endsWith(".docx")) {
+      throw new Error("O manuscrito deve ser um arquivo .docx.");
     }
 
     const ids = (objeto.coautorias || []).map((item) => item.autor);
@@ -57,7 +84,7 @@ export default class SubmissaoDAO {
         .filter((item) => item.trim());
       if (termos.length < 4) throw new Error("Keywords exigem no mínimo 4 termos.");
       if (!manuscrito.nomeArquivo?.trim()) throw new Error("Manuscrito é obrigatório.");
-      if (!["docx", "tex"].includes(manuscrito.formato)) {
+      if (manuscrito.formato !== "docx") {
         throw new Error("Formato do manuscrito é obrigatório.");
       }
     }
@@ -67,7 +94,7 @@ export default class SubmissaoDAO {
     return Submissao.find()
       .populate("autorPrincipal")
       .populate("metadados")
-      .populate("manuscrito")
+      .populate("manuscrito", "-conteudo")
       .populate("coautorias.autor")
       .sort({ createdAt: -1 });
   }
@@ -79,13 +106,27 @@ export default class SubmissaoDAO {
     return Submissao.find({ metadados: { $in: metas.map((item) => item._id) } })
       .populate("autorPrincipal")
       .populate("metadados")
-      .populate("manuscrito")
+      .populate("manuscrito", "-conteudo")
       .populate("coautorias.autor")
       .sort({ createdAt: -1 });
   }
 
+  async buscarManuscrito(id) {
+    const submissao = await Submissao.findById(id).select("manuscrito");
+    if (!submissao) return null;
+    return Manuscrito.findById(submissao.manuscrito);
+  }
+
   async salvar(objeto) {
     await this.validar(objeto);
+    const conteudo = converterConteudo(objeto.manuscrito);
+    const temNomeArquivo = Boolean(objeto.manuscrito?.nomeArquivo?.trim());
+    if (temNomeArquivo && !conteudo) {
+      throw new Error("Selecione o arquivo do manuscrito.");
+    }
+    if (objeto.status === "Submetido" && !conteudo) {
+      throw new Error("O conteúdo do manuscrito é obrigatório.");
+    }
     const status = objeto.status === "Submetido" ? "Submetido" : "Rascunho";
     const metadados = await Metadados.create({
       titulo: objeto.metadados?.titulo?.trim() || "",
@@ -93,9 +134,12 @@ export default class SubmissaoDAO {
       keywords: objeto.metadados?.keywords?.trim() || "",
     });
     const manuscrito = await Manuscrito.create({
-      nomeArquivo: objeto.manuscrito?.nomeArquivo?.trim() || "",
-      formato: objeto.manuscrito?.formato || "",
-      tamanho: Number(objeto.manuscrito?.tamanho || 0),
+      nomeArquivo: conteudo
+        ? objeto.manuscrito.nomeArquivo.trim()
+        : "",
+      formato: conteudo ? "docx" : "",
+      tamanho: conteudo?.length || 0,
+      ...(conteudo ? { conteudo } : {}),
     });
     try {
       const submissao = await Submissao.create({
@@ -117,7 +161,7 @@ export default class SubmissaoDAO {
       return Submissao.findById(submissao._id)
         .populate("autorPrincipal")
         .populate("metadados")
-        .populate("manuscrito")
+        .populate("manuscrito", "-conteudo")
         .populate("coautorias.autor");
     } catch (erro) {
       await Metadados.findByIdAndDelete(metadados._id);
@@ -135,6 +179,20 @@ export default class SubmissaoDAO {
       throw erro;
     }
     await this.validar(objeto);
+    const conteudo = converterConteudo(objeto.manuscrito);
+    const manuscritoAtual = await Manuscrito.findById(atual.manuscrito);
+    const temConteudo = conteudo === null
+      ? false
+      : conteudo !== undefined
+        ? true
+        : Boolean(manuscritoAtual?.conteudo?.length);
+    if (objeto.status === "Submetido" && !temConteudo) {
+      throw new Error("O conteúdo do manuscrito é obrigatório.");
+    }
+    const temNomeArquivo = Boolean(objeto.manuscrito?.nomeArquivo?.trim());
+    if (conteudo === undefined && !temConteudo && temNomeArquivo) {
+      throw new Error("Selecione o arquivo do manuscrito.");
+    }
 
     await Metadados.findByIdAndUpdate(
       atual.metadados,
@@ -145,15 +203,26 @@ export default class SubmissaoDAO {
       },
       { new: true, runValidators: true }
     );
-    await Manuscrito.findByIdAndUpdate(
-      atual.manuscrito,
-      {
-        nomeArquivo: objeto.manuscrito?.nomeArquivo?.trim() || "",
-        formato: objeto.manuscrito?.formato || "",
-        tamanho: Number(objeto.manuscrito?.tamanho || 0),
-      },
-      { new: true, runValidators: true }
-    );
+    if (conteudo !== undefined) {
+      const atualizacaoManuscrito = conteudo
+        ? {
+          nomeArquivo: objeto.manuscrito.nomeArquivo.trim(),
+          formato: "docx",
+          tamanho: conteudo.length,
+          conteudo,
+        }
+        : {
+          nomeArquivo: "",
+          formato: "",
+          tamanho: 0,
+          $unset: { conteudo: 1 },
+        };
+      await Manuscrito.findByIdAndUpdate(
+        atual.manuscrito,
+        atualizacaoManuscrito,
+        { new: true, runValidators: true }
+      );
+    }
     atual.autorPrincipal = objeto.autorPrincipal;
     atual.tipoArtigo = objeto.tipoArtigo || "";
     atual.areaPublicacao = objeto.areaPublicacao || "";
@@ -171,7 +240,7 @@ export default class SubmissaoDAO {
     return Submissao.findById(atual._id)
       .populate("autorPrincipal")
       .populate("metadados")
-      .populate("manuscrito")
+      .populate("manuscrito", "-conteudo")
       .populate("coautorias.autor");
   }
 
