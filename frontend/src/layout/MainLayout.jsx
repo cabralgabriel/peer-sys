@@ -59,7 +59,7 @@ export default function MainLayout() {
         }}
       >
         <div style={{ color: "#fff", fontSize: "1.2rem", fontWeight: 600 }}>
-          Submissões científicas
+          PeerSys
         </div>
         {!isMobile && (
           <Menu
