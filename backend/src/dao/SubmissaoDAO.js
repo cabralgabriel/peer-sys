@@ -6,6 +6,9 @@ import Manuscrito from "../models/Manuscrito.js";
 
 const TAMANHO_MAXIMO_MANUSCRITO = 3 * 1024 * 1024;
 const BASE64_VALIDO = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const EMAIL_VALIDO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const ORCID_VALIDO = /^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/;
+const FORMACOES = ["Graduação", "Especialização", "Mestrado", "Doutorado"];
 
 function escaparRegex(texto) {
   return texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -37,7 +40,9 @@ export default class SubmissaoDAO {
       !mongoose.isValidObjectId(objeto.autorPrincipal)) {
       throw new Error("Autor principal inválido.");
     }
-    if (!(await Autor.exists({ _id: objeto.autorPrincipal }))) {
+    const autorPrincipal = await Autor.findById(objeto.autorPrincipal)
+      .select("email orcid");
+    if (!autorPrincipal) {
       throw new Error("Autor principal não encontrado.");
     }
     if (objeto.tipoArtigo &&
@@ -59,16 +64,64 @@ export default class SubmissaoDAO {
       throw new Error("O manuscrito deve ser um arquivo .docx.");
     }
 
-    const ids = (objeto.coautorias || []).map((item) => item.autor);
-    if (new Set(ids.map(String)).size !== ids.length) {
-      throw new Error("Não repita autores entre os coautores.");
+    const coautorias = objeto.coautorias || [];
+    if (!Array.isArray(coautorias)) {
+      throw new Error("Lista de coautores inválida.");
     }
-    if (ids.some((id) => String(id) === String(objeto.autorPrincipal))) {
-      throw new Error("O autor principal não pode ser coautor.");
-    }
-    for (const id of ids) {
-      if (!mongoose.isValidObjectId(id) || !(await Autor.exists({ _id: id }))) {
-        throw new Error("Coautor não encontrado.");
+    const emails = new Set();
+    const orcids = new Set();
+    for (const coautoria of coautorias) {
+      if (!coautoria || typeof coautoria !== "object") {
+        throw new Error("Dados do coautor inválidos.");
+      }
+      const nome = typeof coautoria.nome === "string"
+        ? coautoria.nome.trim()
+        : "";
+      const email = typeof coautoria.email === "string"
+        ? coautoria.email.trim()
+        : "";
+      const orcid = typeof coautoria.orcid === "string"
+        ? coautoria.orcid.trim()
+        : "";
+      if (!nome) throw new Error("Nome do coautor é obrigatório.");
+      if (!email) throw new Error("E-mail do coautor é obrigatório.");
+      if (!EMAIL_VALIDO.test(email)) {
+        throw new Error("E-mail do coautor inválido.");
+      }
+      if (!orcid) throw new Error("ORCID do coautor é obrigatório.");
+      if (!ORCID_VALIDO.test(orcid)) {
+        throw new Error("ORCID do coautor inválido.");
+      }
+
+      const emailNormalizado = email.toLowerCase();
+      const emailPrincipal = autorPrincipal.email.trim().toLowerCase();
+      if (emailNormalizado === emailPrincipal) {
+        throw new Error("O e-mail do coautor não pode ser igual ao do autor principal.");
+      }
+      if (emails.has(emailNormalizado)) {
+        throw new Error("Não repita e-mails entre os coautores.");
+      }
+      emails.add(emailNormalizado);
+
+      if (orcid === autorPrincipal.orcid) {
+        throw new Error("O ORCID do coautor não pode ser igual ao do autor principal.");
+      }
+      if (orcids.has(orcid)) {
+        throw new Error("Não repita ORCID entre os coautores.");
+      }
+      orcids.add(orcid);
+
+      if (coautoria.instituicao !== undefined &&
+        typeof coautoria.instituicao !== "string") {
+        throw new Error("Instituição do coautor inválida.");
+      }
+      if (coautoria.formacao &&
+        !FORMACOES.includes(coautoria.formacao)) {
+        throw new Error("Formação acadêmica do coautor inválida.");
+      }
+      if (coautoria.statusConfirmacao &&
+        !["pendente", "confirmado"].includes(coautoria.statusConfirmacao)) {
+        throw new Error("Status de confirmação do coautor inválido.");
       }
     }
 
@@ -95,7 +148,6 @@ export default class SubmissaoDAO {
       .populate("autorPrincipal")
       .populate("metadados")
       .populate("manuscrito", "-conteudo")
-      .populate("coautorias.autor")
       .sort({ createdAt: -1 });
   }
 
@@ -107,7 +159,6 @@ export default class SubmissaoDAO {
       .populate("autorPrincipal")
       .populate("metadados")
       .populate("manuscrito", "-conteudo")
-      .populate("coautorias.autor")
       .sort({ createdAt: -1 });
   }
 
@@ -149,10 +200,12 @@ export default class SubmissaoDAO {
         metadados: metadados._id,
         manuscrito: manuscrito._id,
         coautorias: (objeto.coautorias || []).map((item) => ({
-          autor: item.autor,
-          statusConfirmacao: item.statusConfirmacao === "confirmado"
-            ? "confirmado"
-            : "pendente",
+          nome: item.nome.trim(),
+          email: item.email.trim(),
+          orcid: item.orcid.trim(),
+          instituicao: item.instituicao?.trim() || "",
+          formacao: item.formacao || "",
+          statusConfirmacao: item.statusConfirmacao || "pendente",
         })),
         status,
         dataCriacao: new Date().toISOString(),
@@ -161,8 +214,7 @@ export default class SubmissaoDAO {
       return Submissao.findById(submissao._id)
         .populate("autorPrincipal")
         .populate("metadados")
-        .populate("manuscrito", "-conteudo")
-        .populate("coautorias.autor");
+        .populate("manuscrito", "-conteudo");
     } catch (erro) {
       await Metadados.findByIdAndDelete(metadados._id);
       await Manuscrito.findByIdAndDelete(manuscrito._id);
@@ -227,10 +279,12 @@ export default class SubmissaoDAO {
     atual.tipoArtigo = objeto.tipoArtigo || "";
     atual.areaPublicacao = objeto.areaPublicacao || "";
     atual.coautorias = (objeto.coautorias || []).map((item) => ({
-      autor: item.autor,
-      statusConfirmacao: item.statusConfirmacao === "confirmado"
-        ? "confirmado"
-        : "pendente",
+      nome: item.nome.trim(),
+      email: item.email.trim(),
+      orcid: item.orcid.trim(),
+      instituicao: item.instituicao?.trim() || "",
+      formacao: item.formacao || "",
+      statusConfirmacao: item.statusConfirmacao || "pendente",
     }));
     atual.status = objeto.status === "Submetido" ? "Submetido" : "Rascunho";
     if (atual.status === "Submetido" && !atual.dataSubmissao) {
@@ -240,8 +294,7 @@ export default class SubmissaoDAO {
     return Submissao.findById(atual._id)
       .populate("autorPrincipal")
       .populate("metadados")
-      .populate("manuscrito", "-conteudo")
-      .populate("coautorias.autor");
+      .populate("manuscrito", "-conteudo");
   }
 
   async excluir(id) {

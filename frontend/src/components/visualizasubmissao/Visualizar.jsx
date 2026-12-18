@@ -130,7 +130,12 @@ export default function Visualizar() {
         </Descriptions.Item>
         <Descriptions.Item label="Coautores">
           {registro.coautorias?.length
-            ? registro.coautorias.map((item) => item.autorNome || item.autorId).join(" | ")
+            ? registro.coautorias.map((item, indice) => (
+              <div key={`${item.orcid}-${indice}`}>
+                <strong>{item.nome}</strong>
+                {` | ${item.email} | ${item.orcid} | ${item.statusConfirmacao}`}
+              </div>
+            ))
             : "Nenhum"}
         </Descriptions.Item>
         <Descriptions.Item label="Status">{registro.status}</Descriptions.Item>

@@ -85,11 +85,6 @@ export default function Cadastro() {
 
   function construirSubmissao(values, status) {
     if (!values.autorPrincipalId) throw new Error("Selecione o autor principal.");
-    const ids = (values.coautorias || []).map((item) => item.autorId);
-    if (new Set(ids).size !== ids.length) throw new Error("Não repita autores entre os coautores.");
-    if (ids.includes(values.autorPrincipalId)) {
-      throw new Error("O autor principal não pode ser coautor.");
-    }
     const metadados = new Metadados();
     metadados.setTitulo(values.metadados?.titulo || "");
     metadados.setAbstract(values.metadados?.abstract || "");
@@ -109,7 +104,11 @@ export default function Cadastro() {
     submissao.setManuscrito(manuscrito);
     const coautorias = (values.coautorias || []).map((item) => {
       const coautoria = new Coautoria();
-      coautoria.setAutorId(item.autorId);
+      coautoria.setNome(item.nome);
+      coautoria.setEmail(item.email);
+      coautoria.setOrcid(item.orcid);
+      coautoria.setInstituicao(item.instituicao || "");
+      coautoria.setFormacao(item.formacao || "");
       coautoria.setStatusConfirmacao(item.statusConfirmacao || "pendente");
       return coautoria;
     });

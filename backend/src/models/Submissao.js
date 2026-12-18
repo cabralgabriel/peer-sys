@@ -2,10 +2,14 @@ import mongoose from "mongoose";
 
 const coautoriaSchema = new mongoose.Schema(
   {
-    autor: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Autor",
-      required: true,
+    nome: { type: String, required: true, trim: true },
+    email: { type: String, required: true, trim: true },
+    orcid: { type: String, required: true, trim: true },
+    instituicao: { type: String, trim: true, default: "" },
+    formacao: {
+      type: String,
+      enum: ["", "Graduação", "Especialização", "Mestrado", "Doutorado"],
+      default: "",
     },
     statusConfirmacao: {
       type: String,

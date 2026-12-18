@@ -126,12 +126,7 @@ export default class AutorDAO {
     const atual = await Autor.findById(id);
     if (!atual) return null;
     const Submissao = (await import("../models/Submissao.js")).default;
-    const vinculado = await Submissao.exists({
-      $or: [
-        { autorPrincipal: id },
-        { "coautorias.autor": id },
-      ],
-    });
+    const vinculado = await Submissao.exists({ autorPrincipal: id });
     if (vinculado) {
       const erro = new Error(
         "Este autor está vinculado a uma submissão e não pode ser excluído."
